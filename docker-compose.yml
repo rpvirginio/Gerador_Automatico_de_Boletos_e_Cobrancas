@@ -1,0 +1,71 @@
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: billing
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5432:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+
+  redis:
+    image: redis:7
+    ports:
+      - "6379:6379"
+
+  api:
+    build:
+      context: ./backend
+    env_file:
+      - ./backend/.env.example
+    ports:
+      - "8000:8000"
+    depends_on:
+      - postgres
+      - redis
+    volumes:
+      - ./backend:/app
+
+  worker:
+    build:
+      context: ./backend
+    env_file:
+      - ./backend/.env.example
+    command: celery -A app.celery_app:celery_app worker --loglevel=info
+    depends_on:
+      - api
+      - redis
+      - postgres
+    volumes:
+      - ./backend:/app
+
+  beat:
+    build:
+      context: ./backend
+    env_file:
+      - ./backend/.env.example
+    command: celery -A app.celery_app:celery_app beat --loglevel=info
+    depends_on:
+      - worker
+      - redis
+      - postgres
+    volumes:
+      - ./backend:/app
+
+  frontend:
+    image: node:22-alpine
+    working_dir: /frontend
+    command: sh -c "npm install && npm run dev"
+    environment:
+      - VITE_API_URL=http://localhost:8000
+    ports:
+      - "5173:5173"
+    volumes:
+      - ./frontend:/frontend
+    depends_on:
+      - api
+
+volumes:
+  pg_data:
